@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Acuario Virtual 3D — Simulación Submarina</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Three.js y OrbitControls por CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #021222;
+    }
+
+    #canvas-container {
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      position: relative;
+    }
+
+    canvas {
+      display: block;
+      outline: none;
+      cursor: grab;
+    }
+
+    canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Cristal esmerilado oscuro (glassmorphism) */
+    .glass-panel {
+      background: rgba(5, 22, 40, 0.58);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(125, 211, 252, 0.18);
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .glass-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .glass-btn:hover {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: rgba(125, 211, 252, 0.48);
+      transform: translateY(-1px);
+    }
+
+    .glass-btn:active {
+      transform: translateY(0) scale(0.97);
+    }
+
+    .glass-btn.active {
+      background: rgba(14, 165, 233, 0.38);
+      border-color: rgba(125, 211, 252, 0.78);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+    }
+
+    .panel-body {
+      transition: max-height 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease, margin 0.25s ease;
+      overflow: hidden;
+    }
+
+    .panel-body.collapsed {
+      max-height: 0 !important;
+      opacity: 0;
+      margin-top: 0 !important;
+      pointer-events: none;
+    }
+
+    #toast {
+      transition: opacity 0.3s ease, transform 0.3s ease;
+    }
+  </style>
+</head>
+<body class="relative text-sky-50">
+
+  <!-- Contenedor WebGL 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- Indicador superior izquierdo -->
+  <div class="fixed top-4 left-4 z-20 flex items-center gap-3 px-4 py-2 rounded-2xl glass-panel text-xs sm:text-sm font-medium tracking-wide pointer-events-none">
+    <div class="flex items-center gap-1.5 text-sky-200">
+      <span class="inline-block w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+      <span>Peces:</span>
+      <strong id="fishCount" class="text-white font-semibold tabular-nums">0</strong>
+    </div>
+    <span class="text-sky-400/40">|</span>
+    <div class="flex items-center gap-1.5 text-sky-200">
+      <span class="inline-block w-2 h-2 rounded-full bg-indigo-400 shadow-[0_0_8px_#818cf8]"></span>
+      <span>Tiburones:</span>
+      <strong id="sharkCount" class="text-white font-semibold tabular-nums">0</strong>
+    </div>
+  </div>
+
+  <!-- Sugerencia inferior izquierda -->
+  <div id="hintBadge" class="fixed bottom-4 left-4 z-10 hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-xl glass-panel text-xs text-sky-200/85 pointer-events-none transition-opacity duration-700">
+    <svg class="w-4 h-4 text-cyan-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5" />
+    </svg>
+    <span>Arrastra para rotar · Rueda para zoom · Doble clic para soltar comida</span>
+  </div>
+
+  <!-- Notificación flotante -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full glass-panel text-xs sm:text-sm text-sky-100 opacity-0 translate-y-3 pointer-events-none">
+    Mensaje
+  </div>
+
+  <!-- Panel de control minimalista y plegable -->
+  <aside class="fixed top-4 right-4 z-20 w-72 sm:w-80 rounded-2xl glass-panel p-3.5">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <div class="w-7 h-7 rounded-xl bg-gradient-to-br from-cyan-400/30 to-blue-600/40 border border-cyan-300/30 flex items-center justify-center">
+          <svg class="w-4 h-4 text-cyan-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.6 9h16.8M3.6 15h16.8" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm font-semibold text-white leading-tight">Acuario Virtual 3D</h1>
+          <p class="text-[11px] text-sky-300/75 leading-tight">Motor WebGL · Three.js</p>
+        </div>
+      </div>
+
+      <button id="togglePanelBtn" class="glass-btn p-2 rounded-xl text-sky-200 hover:text-white" title="Plegar o desplegar controles" aria-label="Plegar o desplegar controles">
+        <svg id="chevronIcon" class="w-4 h-4 transition-transform duration-300" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+    </div>
+
+    <div id="panelBody" class="panel-body mt-3.5 space-y-3.5" style="max-height: 520px;">
+      <!-- Fauna -->
+      <div class="space-y-2">
+        <p class="text-[11px] uppercase tracking-wider text-sky-300/70 font-semibold">Fauna 3D</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="addSharkBtn" class="glass-btn px-3 py-2 rounded-xl text-xs font-medium text-sky-50 flex items-center justify-center gap-1.5">
+            <span>🦈</span>
+            <span>+ Tiburón</span>
+          </button>
+          <button id="addFishBtn" class="glass-btn px-3 py-2 rounded-xl text-xs font-medium text-sky-50 flex items-center justify-center gap-1.5">
+            <span>🐠</span>
+            <span>+ Cardumen</span>
+          </button>
+        </div>
+        <button id="gatherSharksBtn" class="w-full glass-btn px-3 py-2 rounded-xl text-xs font-medium text-sky-50 flex items-center justify-center gap-1.5">
+          <span>🎯</span>
+          <span id="gatherSharksLabel">Acercar tiburones al centro</span>
+        </button>
+        <button id="feedBtn" class="w-full glass-btn px-3 py-2 rounded-xl text-xs font-medium text-amber-100 flex items-center justify-center gap-1.5">
+          <span>✨</span>
+          <span>Soltar comida</span>
+        </button>
+      </div>
+
+      <!-- Iluminación / Ambiente -->
+      <div class="space-y-2">
+        <p class="text-[11px] uppercase tracking-wider text-sky-300/70 font-semibold">Iluminación y ambiente</p>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-theme="day" class="theme-btn glass-btn active px-2 py-2 rounded-xl text-[11px] font-medium flex flex-col items-center gap-1">
+            <span class="text-sm">☀️</span>
+            <span>Día</span>
+          </button>
+          <button data-theme="sunset" class="theme-btn glass-btn px-2 py-2 rounded-xl text-[11px] font-medium flex flex-col items-center gap-1">
+            <span class="text-sm">🌅</span>
+            <span>Atardecer</span>
+          </button>
+          <button data-theme="night" class="theme-btn glass-btn px-2 py-2 rounded-xl text-[11px] font-medium flex flex-col items-center gap-1">
+            <span class="text-sm">🌌</span>
+            <span>Noche</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Audio -->
+      <div class="space-y-2">
+        <p class="text-[11px] uppercase tracking-wider text-sky-300/70 font-semibold">Audio submarino</p>
+        <button id="toggleAudioBtn" class="w-full glass-btn px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-2">
+          <span id="audioIcon">🔇</span>
+          <span id="audioLabel">Activar sonido ambiental</span>
+        </button>
+      </div>
+      <button id="pauseAnimationBtn" class="w-full glass-btn px-3 py-2 rounded-xl text-xs font-medium text-sky-50 flex items-center justify-center gap-2">
+        <span id="pauseAnimationIcon">⏸️</span>
+        <span id="pauseAnimationLabel">Pausar animación</span>
+      </button>
+    </div>
+  </aside>
+
+  <script>
+    /**
+     * ============================================================================
+     * ACUARIO VIRTUAL 3D REALISTA — THREE.JS
+     * ============================================================================
+     * - Volumen 3D navegable con OrbitControls
+     * - Tiburones 3D articulados (cuerpo fusiforme con sombreado dorsal/ventral,
+     *   aletas dorsal, pectorales, pélvicas, caudal en media luna, ojos y branquias)
+     * - Animación sinusoidal 3D de cuerpo y cola al nadar
+     * - Cardúmenes 3D con algoritmo Boids (cohesión, alineación, separación) y
+     *   evasión de tiburones
+     * - Suelo marino ondulado con textura de arena y cáusticas animadas
+     * - Superficie del agua animada vista desde abajo y rayos de luz (god rays)
+     * - Burbujas 3D, plancton, rocas, corales y algas (kelp) ondulantes
+     * - Sonido ambiental submarino sintetizado con Web Audio API
+     */
+
+    (() => {
+      'use strict';
+
+      // Dimensiones del tanque virtual 3D
+      const TANK = {
+        width: 110,
+        height: 52,
+        depth: 90,
+        floorY: -22,
+        surfaceY: 26
+      };
+
+      const rand = (min, max) => Math.random() * (max - min) + min;
+      const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
+
+      // Temas de iluminación
+      const THEMES = {
+        day: {
+          bg: 0x0a5e8f,
+          fog: 0x0b6496,
+          fogDensity: 0.0115,
+          sunColor: 0xfff7e6,
+          sunIntensity: 1.45,
+          hemiSky: 0x7fd8ff,
+          hemiGround: 0x0a3452,
+          hemiIntensity: 1.15,
+          rayColor: 0xbff4ff,
+          rayOpacity: 0.095,
+          causticOpacity: 0.34,
+          planktonColor: 0xdff8ff,
+          planktonSize: 0.35,
+          surfaceColor: 0x55ccf2,
+          emissiveFish: 0.0,
+          jellyGlow: 0.32
+        },
+        sunset: {
+          bg: 0x1d2b57,
+          fog: 0x26315e,
+          fogDensity: 0.0125,
+          sunColor: 0xffa66b,
+          sunIntensity: 1.35,
+          hemiSky: 0xf4978e,
+          hemiGround: 0x0e1936,
+          hemiIntensity: 0.95,
+          rayColor: 0xffc691,
+          rayOpacity: 0.085,
+          causticOpacity: 0.24,
+          planktonColor: 0xffdec2,
+          planktonSize: 0.36,
+          surfaceColor: 0xe68a7a,
+          emissiveFish: 0.08,
+          jellyGlow: 0.38
+        },
+        night: {
+          bg: 0x020b1b,
+          fog: 0x020d21,
+          fogDensity: 0.0145,
+          sunColor: 0x4cc9f0,
+          sunIntensity: 0.72,
+          hemiSky: 0x1b4965,
+          hemiGround: 0x020612,
+          hemiIntensity: 0.75,
+          rayColor: 0x38bdf8,
+          rayOpacity: 0.045,
+          causticOpacity: 0.16,
+          planktonColor: 0x22f3ff,
+          planktonSize: 0.55,
+          surfaceColor: 0x0d3b66,
+          emissiveFish: 0.55,
+          jellyGlow: 0.72
+        }
+      };
+
+      const state = {
+        theme: 'day',
+        audioEnabled: false,
+        gatherSharks: false,
+        animationPaused: false
+      };
+
+      // --------------------------------------------------------------------------
+      // 1. INICIALIZACIÓN DE ESCENA, CÁMARA, RENDERER Y CONTROLES
+      // --------------------------------------------------------------------------
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(THEMES.day.bg);
+      scene.fog = new THREE.FogExp2(THEMES.day.fog, THEMES.day.fogDensity);
+
+      const camera = new THREE.PerspectiveCamera(
+        56,
+        window.innerWidth / window.innerHeight,
+        0.5,
+        360
+      );
+      camera.position.set(0, 4, 52);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+      container.appendChild(renderer.domElement);
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.maxDistance = 88;
+      controls.minDistance = 12;
+      controls.maxPolarAngle = Math.PI * 0.54;
+      controls.minPolarAngle = Math.PI * 0.14;
+      controls.target.set(0, -1, 0);
+
+      // --------------------------------------------------------------------------
+      // 2. ILUMINACIÓN SUBMARINA
+      // --------------------------------------------------------------------------
+      const hemiLight = new THREE.HemisphereLight(
+        THEMES.day.hemiSky,
+        THEMES.day.hemiGround,
+        THEMES.day.hemiIntensity
+      );
+      hemiLight.position.set(0, 40, 0);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(THEMES.day.sunColor, THEMES.day.sunIntensity);
+      sunLight.position.set(18, 48, 22);
+      scene.add(sunLight);
+
+      const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
+      rimLight.position.set(-25, 10, -30);
+      scene.add(rimLight);
+
+      // --------------------------------------------------------------------------
+      // 3. TEXTURAS PROCEDURALES (ARENA Y CÁUSTICAS)
+      // --------------------------------------------------------------------------
+      function createSandTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+
+        ctx.fillStyle = '#c8b288';
+        ctx.fillRect(0, 0, 512, 512);
+
+        // Ondas suaves de arena
+        for (let y = 0; y < 512; y += 6) {
+          ctx.fillStyle = y % 12 === 0 ? 'rgba(255,244,218,0.12)' : 'rgba(130,104,68,0.12)';
+          ctx.beginPath();
+          for (let x = 0; x <= 512; x += 16) {
+            const wy = y + Math.sin(x * 0.036 + y * 0.05) * 4;
+            if (x === 0) ctx.moveTo(x, wy);
+            else ctx.lineTo(x, wy);
+          }
+          ctx.lineTo(512, y + 6);
+          ctx.lineTo(0, y + 6);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Grano de arena fino
+        for (let i = 0; i < 14000; i++) {
+          const gx = Math.random() * 512;
+          const gy = Math.random() * 512;
+          ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,250,235,0.22)' : 'rgba(95,75,48,0.2)';
+          ctx.fillRect(gx, gy, 1.5, 1.5);
+        }
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(5, 4);
+        return tex;
+      }
+
+      function createCausticsTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, 512, 512);
+
+        // Red de reflejos cáusticos brillantes
+        ctx.strokeStyle = 'rgba(180, 245, 255, 0.55)';
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 38; i++) {
+          const cx = Math.random() * 512;
+          const cy = Math.random() * 512;
+          const rx = 28 + Math.random() * 56;
+          const ry = 20 + Math.random() * 44;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, rx, ry, Math.random() * Math.PI, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(4, 4);
+        return tex;
+      }
+
+      function getSandHeight(x, z) {
+        return (
+          TANK.floorY +
+          Math.sin(x * 0.06) * 2.1 +
+          Math.cos(z * 0.07) * 1.8 +
+          Math.sin((x + z) * 0.04) * 1.2
+        );
+      }
+
+      // --------------------------------------------------------------------------
+      // 4. SUELO MARINO, CÁUSTICAS, SUPERFICIE Y RAYOS DE LUZ
+      // --------------------------------------------------------------------------
+      const floorGeo = new THREE.PlaneGeometry(180, 160, 48, 48);
+      floorGeo.rotateX(-Math.PI / 2);
+      const posAttr = floorGeo.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i);
+        const vz = posAttr.getZ(i);
+        posAttr.setY(i, getSandHeight(vx, vz));
+      }
+      floorGeo.computeVertexNormals();
+
+      const sandMat = new THREE.MeshStandardMaterial({
+        map: createSandTexture(),
+        roughness: 0.92,
+        metalness: 0.02
+      });
+      const floorMesh = new THREE.Mesh(floorGeo, sandMat);
+      scene.add(floorMesh);
+
+      // Capa de cáusticas animadas flotando ligeramente sobre la arena
+      const causticsTex = createCausticsTexture();
+      const causticsGeo = floorGeo.clone();
+      const causticsMat = new THREE.MeshBasicMaterial({
+        map: causticsTex,
+        transparent: true,
+        opacity: THEMES.day.causticOpacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const causticsMesh = new THREE.Mesh(causticsGeo, causticsMat);
+      causticsMesh.position.y = 0.25;
+      scene.add(causticsMesh);
+
+      // Superficie del agua vista desde abajo
+      const surfaceGeo = new THREE.PlaneGeometry(210, 190, 32, 32);
+      surfaceGeo.rotateX(Math.PI / 2);
+      const surfaceMat = new THREE.MeshPhongMaterial({
+        color: THEMES.day.surfaceColor,
+        transparent: true,
+        opacity: 0.42,
+        shininess: 90,
+        side: THREE.DoubleSide
+      });
+      const surfaceMesh = new THREE.Mesh(surfaceGeo, surfaceMat);
+      surfaceMesh.position.y = TANK.surfaceY;
+      scene.add(surfaceMesh);
+      const surfaceBasePos = surfaceGeo.attributes.position.array.slice();
+
+      // Rayos de luz (God Rays) volumétricos
+      const raysGroup = new THREE.Group();
+      const rayMeshes = [];
+      const rayMat = new THREE.MeshBasicMaterial({
+        color: THEMES.day.rayColor,
+        transparent: true,
+        opacity: THEMES.day.rayOpacity,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+
+      for (let i = 0; i < 10; i++) {
+        const coneGeo = new THREE.CylinderGeometry(1.8 + Math.random() * 2.5, 8.5 + Math.random() * 6, 56, 12, 1, true);
+        const ray = new THREE.Mesh(coneGeo, rayMat);
+        ray.position.set(rand(-45, 45), 2, rand(-38, 25));
+        ray.rotation.z = rand(-0.22, -0.05);
+        ray.rotation.x = rand(-0.1, 0.1);
+        ray.userData = {
+          baseX: ray.position.x,
+          phase: rand(0, Math.PI * 2),
+          speed: rand(0.3, 0.65)
+        };
+        raysGroup.add(ray);
+        rayMeshes.push(ray);
+      }
+      scene.add(raysGroup);
+
+      // --------------------------------------------------------------------------
+      // 5. DECORACIÓN 3D: ROCAS, CORALES Y ALGAS (KELP)
+      // --------------------------------------------------------------------------
+      const rockMat = new THREE.MeshStandardMaterial({
+        color: 0x3b4d5e,
+        roughness: 0.9,
+        metalness: 0.05
+      });
+
+      for (let i = 0; i < 18; i++) {
+        const rSize = rand(2.2, 6.2);
+        const geo = new THREE.DodecahedronGeometry(rSize, 1);
+        const mesh = new THREE.Mesh(geo, rockMat);
+        const rx = rand(-52, 52);
+        const rz = rand(-42, 32);
+        mesh.position.set(rx, getSandHeight(rx, rz) - rSize * 0.35, rz);
+        mesh.scale.set(rand(0.9, 1.5), rand(0.5, 0.95), rand(0.9, 1.4));
+        mesh.rotation.set(rand(0, Math.PI), rand(0, Math.PI), rand(0, Math.PI));
+        scene.add(mesh);
+      }
+
+      // Corales coloridos
+      const coralColors = [0xe05d7c, 0xf28c5a, 0xa855f7, 0x2dd4bf, 0xfacc15];
+      for (let i = 0; i < 14; i++) {
+        const group = new THREE.Group();
+        const col = coralColors[i % coralColors.length];
+        const cMat = new THREE.MeshStandardMaterial({
+          color: col,
+          roughness: 0.72,
+          emissive: col,
+          emissiveIntensity: 0.08
+        });
+        const branches = Math.floor(rand(4, 8));
+        for (let b = 0; b < branches; b++) {
+          const h = rand(2.4, 5.8);
+          const brGeo = new THREE.CylinderGeometry(0.18, 0.5, h, 7);
+          const br = new THREE.Mesh(brGeo, cMat);
+          br.position.set(rand(-1.2, 1.2), h * 0.45, rand(-1.2, 1.2));
+          br.rotation.set(rand(-0.45, 0.45), 0, rand(-0.45, 0.45));
+          group.add(br);
+        }
+        const cx = rand(-46, 46);
+        const cz = rand(-38, 28);
+        group.position.set(cx, getSandHeight(cx, cz) - 0.3, cz);
+        scene.add(group);
+      }
+
+      // Algas marinas (kelp) que se mecen suavemente
+      const kelps = [];
+      const kelpMat = new THREE.MeshStandardMaterial({
+        color: 0x1d7a5f,
+        roughness: 0.65,
+        side: THREE.DoubleSide
+      });
+
+      for (let i = 0; i < 24; i++) {
+        const kx = rand(-50, 50);
+        const kz = rand(-40, 28);
+        const ky = getSandHeight(kx, kz) - 0.5;
+        const height = rand(8, 22);
+        const geo = new THREE.PlaneGeometry(1.15, height, 1, 8);
+        geo.translate(0, height / 2, 0);
+        const mesh = new THREE.Mesh(geo, kelpMat);
+        mesh.position.set(kx, ky, kz);
+        mesh.rotation.y = rand(0, Math.PI);
+        mesh.userData = {
+          basePos: geo.attributes.position.array.slice(),
+          phase: rand(0, Math.PI * 2),
+          speed: rand(1.1, 1.9),
+          amp: rand(0.9, 2.2)
+        };
+        scene.add(mesh);
+        kelps.push(mesh);
+      }
+
+      // --------------------------------------------------------------------------
+      // 6. PLANCTON Y BURBUJAS 3D
+      // --------------------------------------------------------------------------
+      const planktonCount = 420;
+      const planktonGeo = new THREE.BufferGeometry();
+      const planktonPositions = new Float32Array(planktonCount * 3);
+      for (let i = 0; i < planktonCount; i++) {
+        planktonPositions[i * 3] = rand(-65, 65);
+        planktonPositions[i * 3 + 1] = rand(TANK.floorY + 2, TANK.surfaceY - 2);
+        planktonPositions[i * 3 + 2] = rand(-55, 45);
+      }
+      planktonGeo.setAttribute('position', new THREE.BufferAttribute(planktonPositions, 3));
+      const planktonMat = new THREE.PointsMaterial({
+        color: THEMES.day.planktonColor,
+        size: THEMES.day.planktonSize,
+        transparent: true,
+        opacity: 0.62,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const planktonPoints = new THREE.Points(planktonGeo, planktonMat);
+      scene.add(planktonPoints);
+
+      // Burbujas 3D brillantes
+      const bubbles = [];
+      const bubbleGeo = new THREE.SphereGeometry(1, 10, 10);
+      const bubbleMat = new THREE.MeshPhongMaterial({
+        color: 0xdff8ff,
+        specular: 0xffffff,
+        shininess: 100,
+        transparent: true,
+        opacity: 0.42
+      });
+
+      for (let i = 0; i < 65; i++) {
+        const b = new THREE.Mesh(bubbleGeo, bubbleMat);
+        const s = rand(0.14, 0.46);
+        b.scale.setScalar(s);
+        b.position.set(rand(-46, 46), rand(TANK.floorY, TANK.surfaceY), rand(-38, 30));
+        b.userData = {
+          speed: rand(3.5, 7.5),
+          phase: rand(0, Math.PI * 2),
+          baseX: b.position.x
+        };
+        scene.add(b);
+        bubbles.push(b);
+      }
+
+      // --------------------------------------------------------------------------
+      // 7. MODELO 3D REALISTA DE TIBURÓN CON ONDULACIÓN SINUSOIDAL
+      // --------------------------------------------------------------------------
+      function createSharkMesh(isGreatWhite = true) {
+        const root = new THREE.Group();
+
+        const topColor = isGreatWhite ? 0x4b5f73 : 0x566b78;
+        const bellyColor = 0xdce6ef;
+        const finTipColor = isGreatWhite ? 0x324150 : 0x1b2229;
+
+        const bodyMat = new THREE.MeshStandardMaterial({
+          color: topColor,
+          roughness: 0.36,
+          metalness: 0.14
+        });
+        const bellyMat = new THREE.MeshStandardMaterial({
+          color: bellyColor,
+          roughness: 0.42,
+          metalness: 0.08
+        });
+        const finMat = new THREE.MeshStandardMaterial({
+          color: finTipColor,
+          roughness: 0.45,
+          metalness: 0.1
+        });
+        const eyeMat = new THREE.MeshStandardMaterial({ color: 0x090d12, roughness: 0.15 });
+
+        // Segmento delantero (cabeza + torso + aletas pectorales + dorsal)
+        const frontGroup = new THREE.Group();
+        root.add(frontGroup);
+
+        // Cuerpo principal fusiforme
+        const torsoGeo = new THREE.SphereGeometry(1, 20, 14);
+        torsoGeo.scale(1.15, 0.98, 2.75);
+        const torso = new THREE.Mesh(torsoGeo, bodyMat);
+        frontGroup.add(torso);
+
+        // Vientre más claro
+        const bellyGeo = new THREE.SphereGeometry(0.95, 16, 12);
+        bellyGeo.scale(0.98, 0.62, 2.35);
+        const belly = new THREE.Mesh(bellyGeo, bellyMat);
+        belly.position.set(0, -0.34, 0.15);
+        frontGroup.add(belly);
+
+        // Hocico puntiagudo
+        const snoutGeo = new THREE.ConeGeometry(0.92, 2.6, 16);
+        snoutGeo.rotateX(Math.PI / 2);
+        snoutGeo.scale(1.02, 0.72, 1);
+        const snout = new THREE.Mesh(snoutGeo, bodyMat);
+        snout.position.set(0, -0.04, 2.95);
+        frontGroup.add(snout);
+
+        // Ojos
+        const eyeGeo = new THREE.SphereGeometry(0.11, 10, 10);
+        const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+        eyeL.position.set(0.68, 0.18, 2.1);
+        const eyeR = eyeL.clone();
+        eyeR.position.x = -0.68;
+        frontGroup.add(eyeL, eyeR);
+
+        // Hendiduras branquiales (5 por lado)
+        const gillGeo = new THREE.BoxGeometry(0.06, 0.42, 0.08);
+        const gillMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+        for (let side of [-1, 1]) {
+          for (let g = 0; g < 5; g++) {
+            const gill = new THREE.Mesh(gillGeo, gillMat);
+            gill.position.set(side * (0.98 - g * 0.03), -0.05, 1.35 - g * 0.2);
+            gill.rotation.z = side * 0.12;
+            frontGroup.add(gill);
+          }
+        }
+
+        // Aleta dorsal principal (forma triangular curva)
+        const dorsalShape = new THREE.Shape();
+        dorsalShape.moveTo(0, 0);
+        dorsalShape.quadraticCurveTo(0.25, 1.35, -0.75, 1.85);
+        dorsalShape.quadraticCurveTo(-0.55, 0.7, -1.25, 0);
+        dorsalShape.closePath();
+        const dorsalGeo = new THREE.ExtrudeGeometry(dorsalShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 2 });
+        dorsalGeo.center();
+        dorsalGeo.rotateY(Math.PI / 2);
+        const dorsal = new THREE.Mesh(dorsalGeo, finMat);
+        dorsal.position.set(0, 1.32, 0.1);
+        frontGroup.add(dorsal);
+
+        // Aletas pectorales
+        const pecShape = new THREE.Shape();
+        pecShape.moveTo(0, 0);
+        pecShape.quadraticCurveTo(1.2, 0.2, 2.5, -0.95);
+        pecShape.quadraticCurveTo(1.15, -0.85, 0.15, -0.95);
+        pecShape.closePath();
+        const pecGeo = new THREE.ExtrudeGeometry(pecShape, { depth: 0.09, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.02, bevelSegments: 2 });
+        pecGeo.rotateX(Math.PI / 2);
+
+        const pecL = new THREE.Mesh(pecGeo, finMat);
+        pecL.position.set(0.75, -0.35, 1.15);
+        pecL.rotation.z = -0.22;
+        frontGroup.add(pecL);
+
+        const pecR = new THREE.Mesh(pecGeo, finMat);
+        pecR.scale.x = -1;
+        pecR.position.set(-0.75, -0.35, 1.15);
+        pecR.rotation.z = 0.22;
+        frontGroup.add(pecR);
+
+        // Articulación media (parte trasera del cuerpo + aletas pélvicas)
+        const midPivot = new THREE.Group();
+        midPivot.position.set(0, 0, -1.9);
+        root.add(midPivot);
+
+        const midGeo = new THREE.ConeGeometry(0.86, 2.8, 16);
+        midGeo.rotateX(-Math.PI / 2);
+        midGeo.scale(0.82, 0.92, 1);
+        const midBody = new THREE.Mesh(midGeo, bodyMat);
+        midBody.position.set(0, 0, -1.2);
+        midPivot.add(midBody);
+
+        // Aletas pélvicas pequeñas
+        const pelvGeo = new THREE.ConeGeometry(0.32, 0.95, 6);
+        pelvGeo.rotateZ(Math.PI / 2.6);
+        const pelvL = new THREE.Mesh(pelvGeo, finMat);
+        pelvL.position.set(0.45, -0.42, -0.7);
+        const pelvR = pelvL.clone();
+        pelvR.position.x = -0.45;
+        pelvR.rotation.z = -Math.PI / 2.6;
+        midPivot.add(pelvL, pelvR);
+
+        // Articulación de la cola (aleta caudal en media luna)
+        const tailPivot = new THREE.Group();
+        tailPivot.position.set(0, 0, -2.35);
+        midPivot.add(tailPivot);
+
+        const tailShape = new THREE.Shape();
+        tailShape.moveTo(0, 0.2);
+        tailShape.quadraticCurveTo(-0.55, 1.65, -1.75, 2.35);
+        tailShape.quadraticCurveTo(-0.95, 0.65, -0.65, 0);
+        tailShape.quadraticCurveTo(-1.05, -0.65, -1.35, -1.55);
+        tailShape.quadraticCurveTo(-0.45, -0.85, 0, -0.2);
+        tailShape.closePath();
+        const tailGeo = new THREE.ExtrudeGeometry(tailShape, { depth: 0.1, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.02, bevelSegments: 2 });
+        tailGeo.rotateY(-Math.PI / 2);
+        tailGeo.translate(0.05, 0, 0);
+        const tailFin = new THREE.Mesh(tailGeo, finMat);
+        tailPivot.add(tailFin);
+
+        root.userData = { frontGroup, midPivot, tailPivot };
+        return root;
+      }
+
+      class Shark3D {
+        constructor() {
+          const isGreatWhite = Math.random() > 0.4;
+          this.mesh = createSharkMesh(isGreatWhite);
+          this.scale = isGreatWhite ? rand(1.15, 1.55) : rand(0.92, 1.22);
+          this.mesh.scale.setScalar(this.scale);
+
+          this.position = new THREE.Vector3(rand(-32, 32), rand(-8, 14), rand(-28, 18));
+          this.mesh.position.copy(this.position);
+
+          const angle = rand(0, Math.PI * 2);
+          this.velocity = new THREE.Vector3(Math.cos(angle), rand(-0.08, 0.08), Math.sin(angle)).normalize();
+          this.speed = isGreatWhite ? rand(6.2, 8.2) : rand(7.6, 9.8);
+          this.velocity.multiplyScalar(this.speed);
+
+          this.phase = rand(0, Math.PI * 2);
+          this.wanderAngle = angle;
+          this.wanderTimer = rand(2, 5);
+          scene.add(this.mesh);
+        }
+
+        update(dt) {
+          this.wanderTimer -= dt;
+          if (this.wanderTimer <= 0) {
+            this.wanderAngle += rand(-0.85, 0.85);
+            this.wanderTimer = rand(2.2, 5.5);
+          }
+
+          const desired = new THREE.Vector3(
+            Math.cos(this.wanderAngle),
+            Math.sin(this.phase * 0.12) * 0.14,
+            Math.sin(this.wanderAngle)
+          ).normalize().multiplyScalar(this.speed);
+
+          if (state.gatherSharks) {
+            const center = new THREE.Vector3(0, 1, -2);
+            desired.lerp(center.sub(this.position).normalize().multiplyScalar(this.speed), 0.72);
+          }
+
+          // Evitar paredes, suelo y superficie
+          const margin = 12;
+          const steer = new THREE.Vector3();
+          if (this.position.x > TANK.width * 0.5 - margin) steer.x -= 1.6;
+          if (this.position.x < -TANK.width * 0.5 + margin) steer.x += 1.6;
+          if (this.position.z > TANK.depth * 0.5 - margin) steer.z -= 1.6;
+          if (this.position.z < -TANK.depth * 0.5 + margin) steer.z += 1.6;
+          if (this.position.y > TANK.surfaceY - 7) steer.y -= 1.4;
+          if (this.position.y < TANK.floorY + 8) steer.y += 1.4;
+
+          desired.add(steer.multiplyScalar(this.speed * 0.75));
+          this.velocity.lerp(desired, dt * 1.15);
+          this.velocity.setLength(this.speed);
+
+          this.position.addScaledVector(this.velocity, dt);
+          this.mesh.position.copy(this.position);
+
+          // Orientar suavemente hacia la dirección de nado
+          const lookTarget = this.position.clone().add(this.velocity);
+          this.mesh.lookAt(lookTarget);
+
+          // Animación sinusoidal de cuerpo y cola
+          this.phase += dt * (4.2 + this.speed * 0.35);
+          const { frontGroup, midPivot, tailPivot } = this.mesh.userData;
+          frontGroup.rotation.y = Math.sin(this.phase) * 0.045;
+          midPivot.rotation.y = Math.sin(this.phase - 0.9) * 0.18;
+          tailPivot.rotation.y = Math.sin(this.phase - 1.8) * 0.34;
+        }
+      }
+
+      // --------------------------------------------------------------------------
+      // 8. CARDÚMENES DE PECES TROPICALES 3D (BOIDS + EVASIÓN DE TIBURONES)
+      // --------------------------------------------------------------------------
+      const FISH_PALETTES = [
+        { body: 0x0ea5e9, fin: 0xfacc15 }, // Cirujano azul neón
+        { body: 0xf97316, fin: 0xffffff }, // Pez payaso
+        { body: 0xfbbf24, fin: 0xfef08a }, // Ángel dorado
+        { body: 0xe2e8f0, fin: 0x38bdf8 }  // Plateado oceánico
+      ];
+
+      function createFishMesh(palette) {
+        const group = new THREE.Group();
+        const bodyMat = new THREE.MeshStandardMaterial({
+          color: palette.body,
+          roughness: 0.32,
+          metalness: 0.2,
+          emissive: palette.body,
+          emissiveIntensity: THEMES[state.theme].emissiveFish
+        });
+        const finMat = new THREE.MeshStandardMaterial({
+          color: palette.fin,
+          roughness: 0.45,
+          side: THREE.DoubleSide,
+          emissive: palette.fin,
+          emissiveIntensity: THEMES[state.theme].emissiveFish * 0.6
+        });
+
+        const bodyGeo = new THREE.SphereGeometry(0.45, 10, 8);
+        bodyGeo.scale(0.48, 0.88, 1.55);
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        group.add(body);
+
+        const tailGeo = new THREE.ConeGeometry(0.36, 0.62, 4);
+        tailGeo.rotateX(Math.PI / 2);
+        tailGeo.scale(0.22, 1, 1);
+        const tail = new THREE.Mesh(tailGeo, finMat);
+        tail.position.set(0, 0, -0.78);
+        group.add(tail);
+
+        group.userData = { tail, bodyMat, finMat };
+        return group;
+      }
+
+      class Fish3D {
+        constructor(schoolId, centerPos) {
+          this.schoolId = schoolId;
+          const palette = FISH_PALETTES[schoolId % FISH_PALETTES.length];
+          this.mesh = createFishMesh(palette);
+          const s = rand(0.75, 1.25);
+          this.mesh.scale.setScalar(s);
+
+          this.position = centerPos
+            ? centerPos.clone().add(new THREE.Vector3(rand(-5, 5), rand(-3, 3), rand(-5, 5)))
+            : new THREE.Vector3(rand(-35, 35), rand(-12, 16), rand(-30, 22));
+          this.mesh.position.copy(this.position);
+
+          this.velocity = new THREE.Vector3(rand(-1, 1), rand(-0.2, 0.2), rand(-1, 1)).normalize().multiplyScalar(rand(6, 9));
+          this.phase = rand(0, Math.PI * 2);
+          scene.add(this.mesh);
+        }
+
+        update(dt, allFish, sharks, food) {
+          const sep = new THREE.Vector3();
+          const ali = new THREE.Vector3();
+          const coh = new THREE.Vector3();
+          let neighbors = 0;
+          let sepCount = 0;
+
+          for (let i = 0; i < allFish.length; i++) {
+            const other = allFish[i];
+            if (other === this) continue;
+            const dSq = this.position.distanceToSquared(other.position);
+            if (dSq < 110 && dSq > 0.001) {
+              const weight = other.schoolId === this.schoolId ? 1.0 : 0.25;
+              ali.addScaledVector(other.velocity, weight);
+              coh.addScaledVector(other.position, weight);
+              neighbors += weight;
+              if (dSq < 9) {
+                const diff = this.position.clone().sub(other.position).normalize().divideScalar(Math.sqrt(dSq));
+                sep.add(diff);
+                sepCount++;
+              }
+            }
+          }
+
+          const accel = new THREE.Vector3();
+          if (neighbors > 0) {
+            ali.divideScalar(neighbors).sub(this.velocity).multiplyScalar(1.1);
+            coh.divideScalar(neighbors).sub(this.position).multiplyScalar(0.55);
+            accel.add(ali).add(coh);
+          }
+          if (sepCount > 0) {
+            accel.add(sep.multiplyScalar(9.5));
+          }
+
+          // Evasión rápida de tiburones
+          let fleeing = false;
+          for (let i = 0; i < sharks.length; i++) {
+            const sh = sharks[i];
+            const dist = this.position.distanceTo(sh.position);
+            const danger = 14 * sh.scale;
+            if (dist < danger && dist > 0.01) {
+              const away = this.position.clone().sub(sh.position).normalize();
+              accel.add(away.multiplyScalar(((danger - dist) / danger) * 48));
+              fleeing = true;
+            }
+          }
+
+          // Buscar comida si no está huyendo
+          if (!fleeing && food.length > 0) {
+            let closest = null;
+            let closestDist = 30;
+            for (let i = 0; i < food.length; i++) {
+              const d = this.position.distanceTo(food[i].mesh.position);
+              if (d < closestDist) {
+                closestDist = d;
+                closest = food[i];
+              }
+            }
+            if (closest) {
+              if (closestDist < 1.5) {
+                closest.eaten = true;
+              } else {
+                const toward = closest.mesh.position.clone().sub(this.position).normalize();
+                accel.add(toward.multiplyScalar(22));
+              }
+            }
+          }
+
+          // Límites suaves del acuario
+          const m = 8;
+          if (this.position.x > TANK.width * 0.5 - m) accel.x -= 16;
+          if (this.position.x < -TANK.width * 0.5 + m) accel.x += 16;
+          if (this.position.z > TANK.depth * 0.5 - m) accel.z -= 16;
+          if (this.position.z < -TANK.depth * 0.5 + m) accel.z += 16;
+          if (this.position.y > TANK.surfaceY - 4) accel.y -= 18;
+          if (this.position.y < TANK.floorY + 4) accel.y += 18;
+
+          this.velocity.addScaledVector(accel, dt);
+          const maxSpd = fleeing ? 18 : 10.5;
+          const spd = clamp(this.velocity.length(), 4.5, maxSpd);
+          this.velocity.setLength(spd);
+
+          this.position.addScaledVector(this.velocity, dt);
+          this.mesh.position.copy(this.position);
+          this.mesh.lookAt(this.position.clone().add(this.velocity));
+
+          this.phase += dt * (10 + spd * 1.1);
+          this.mesh.userData.tail.rotation.y = Math.sin(this.phase) * 0.48;
+        }
+      }
+
+      // --------------------------------------------------------------------------
+      // 3. TORTUGAS MARINAS 3D
+      // --------------------------------------------------------------------------
+      function createTurtleMesh() {
+        const group = new THREE.Group();
+        const shellMat = new THREE.MeshStandardMaterial({
+          color: 0x3b6342,
+          roughness: 0.65,
+          metalness: 0.05,
+          flatShading: true
+        });
+        const skinMat = new THREE.MeshStandardMaterial({
+          color: 0x5c8559,
+          roughness: 0.6
+        });
+
+        const shellGeo = new THREE.DodecahedronGeometry(1.15, 1);
+        shellGeo.scale(1.05, 0.48, 1.32);
+        group.add(new THREE.Mesh(shellGeo, shellMat));
+
+        const headGeo = new THREE.SphereGeometry(0.42, 10, 10);
+        headGeo.scale(0.85, 0.72, 1.25);
+        const head = new THREE.Mesh(headGeo, skinMat);
+        head.position.set(0, -0.05, 1.62);
+        group.add(head);
+
+        const flipperGeo = new THREE.SphereGeometry(0.65, 10, 8);
+        flipperGeo.scale(1.65, 0.16, 0.55);
+
+        const flipLPivot = new THREE.Group();
+        flipLPivot.position.set(0.9, -0.1, 0.65);
+        const flipL = new THREE.Mesh(flipperGeo, skinMat);
+        flipL.position.set(0.75, 0, -0.15);
+        flipL.rotation.y = -0.35;
+        flipLPivot.add(flipL);
+        group.add(flipLPivot);
+
+        const flipRPivot = new THREE.Group();
+        flipRPivot.position.set(-0.9, -0.1, 0.65);
+        const flipR = new THREE.Mesh(flipperGeo, skinMat);
+        flipR.position.set(-0.75, 0, -0.15);
+        flipR.rotation.y = 0.35;
+        flipRPivot.add(flipR);
+        group.add(flipRPivot);
+
+        group.userData = { flipLPivot, flipRPivot };
+        return group;
+      }
+
+      class SeaTurtle3D {
+        constructor() {
+          this.mesh = createTurtleMesh();
+          this.mesh.scale.setScalar(rand(0.95, 1.3));
+          this.position = new THREE.Vector3(rand(-35, 35), rand(-6, 15), rand(-28, 20));
+          this.mesh.position.copy(this.position);
+          const angle = rand(0, Math.PI * 2);
+          this.speed = rand(2.6, 3.8);
+          this.velocity = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)).multiplyScalar(this.speed);
+          this.phase = rand(0, Math.PI * 2);
+          this.wanderAngle = angle;
+          this.wanderTimer = rand(3, 6);
+          scene.add(this.mesh);
+        }
+
+        update(dt) {
+          this.wanderTimer -= dt;
+          if (this.wanderTimer <= 0) {
+            this.wanderAngle += rand(-0.9, 0.9);
+            this.wanderTimer = rand(3, 6.5);
+          }
+          const desired = new THREE.Vector3(
+            Math.cos(this.wanderAngle),
+            Math.sin(this.phase * 0.2) * 0.14,
+            Math.sin(this.wanderAngle)
+          ).normalize().multiplyScalar(this.speed);
+          const margin = 12;
+          if (this.position.x > TANK.width * 0.5 - margin) desired.x -= this.speed;
+          if (this.position.x < -TANK.width * 0.5 + margin) desired.x += this.speed;
+          if (this.position.z > TANK.depth * 0.5 - margin) desired.z -= this.speed;
+          if (this.position.z < -TANK.depth * 0.5 + margin) desired.z += this.speed;
+          if (this.position.y > TANK.surfaceY - 5) desired.y -= 1.8;
+          if (this.position.y < TANK.floorY + 7) desired.y += 1.8;
+
+          this.velocity.lerp(desired, dt * 0.75);
+          this.velocity.setLength(this.speed);
+          this.position.addScaledVector(this.velocity, dt);
+          this.mesh.position.copy(this.position);
+          this.mesh.lookAt(this.position.clone().add(this.velocity));
+
+          this.phase += dt * 2.6;
+          const flap = Math.sin(this.phase) * 0.45;
+          this.mesh.userData.flipLPivot.rotation.z = flap;
+          this.mesh.userData.flipRPivot.rotation.z = -flap;
+        }
+      }
+
+      // --------------------------------------------------------------------------
+      // 4. MEDUSAS 3D TRANSLÚCIDAS PULSANTES
+      // --------------------------------------------------------------------------
+      function createJellyfishMesh(colorHex = 0x93e4ff) {
+        const group = new THREE.Group();
+        const bellMat = new THREE.MeshStandardMaterial({
+          color: colorHex,
+          emissive: colorHex,
+          emissiveIntensity: THEMES.day.jellyGlow,
+          transparent: true,
+          opacity: 0.56,
+          roughness: 0.18
+        });
+        const bellGeo = new THREE.SphereGeometry(1, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
+        const bell = new THREE.Mesh(bellGeo, bellMat);
+        group.add(bell);
+
+        const tentacles = [];
+        const tGeo = new THREE.CylinderGeometry(0.03, 0.01, 2.8, 5);
+        tGeo.translate(0, -1.4, 0);
+        for (let i = 0; i < 7; i++) {
+          const ang = (i / 7) * Math.PI * 2;
+          const t = new THREE.Mesh(tGeo, bellMat);
+          t.position.set(Math.cos(ang) * 0.52, -0.1, Math.sin(ang) * 0.52);
+          group.add(t);
+          tentacles.push(t);
+        }
+        group.userData = { bell, tentacles, bellMat };
+        return group;
+      }
+
+      class Jellyfish3D {
+        constructor() {
+          const cols = [0x93e4ff, 0xf0abfc, 0x67e8f9, 0xc4b5fd];
+          this.mesh = createJellyfishMesh(cols[Math.floor(Math.random() * cols.length)]);
+          this.mesh.scale.setScalar(rand(0.65, 1.18));
+          this.position = new THREE.Vector3(rand(-42, 42), rand(-10, 18), rand(-34, 22));
+          this.mesh.position.copy(this.position);
+          this.phase = rand(0, Math.PI * 2);
+          this.baseX = this.position.x;
+          this.baseZ = this.position.z;
+          this.dir = Math.random() > 0.5 ? 1 : -1;
+          scene.add(this.mesh);
+        }
+
+        update(dt) {
+          this.phase += dt * 1.8;
+          const pulse = Math.sin(this.phase);
+          this.mesh.userData.bell.scale.set(1 + pulse * 0.14, 1 - pulse * 0.16, 1 + pulse * 0.14);
+
+          this.position.y += (0.75 + Math.max(0, pulse) * 1.4) * this.dir * dt * 0.65;
+          if (this.position.y > TANK.surfaceY - 5) this.dir = -1;
+          if (this.position.y < TANK.floorY + 6) this.dir = 1;
+          this.position.x = this.baseX + Math.sin(this.phase * 0.35) * 2.2;
+          this.position.z = this.baseZ + Math.cos(this.phase * 0.3) * 2.2;
+          this.mesh.position.copy(this.position);
+
+          const tents = this.mesh.userData.tentacles;
+          for (let i = 0; i < tents.length; i++) {
+            tents[i].rotation.x = Math.sin(this.phase + i * 0.7) * 0.22;
+            tents[i].rotation.z = Math.cos(this.phase * 0.8 + i) * 0.16;
+          }
+        }
+      }
+
+      // --------------------------------------------------------------------------
+      // 9. COMIDA 3D, POBLACIÓN Y AUDIO AMBIENTAL
+      // --------------------------------------------------------------------------
+      const sharks = [];
+      const fishes = [];
+      const turtles = [];
+      const jellyfish = [];
+      const foodPellets = [];
+      const foodGeo = new THREE.SphereGeometry(0.24, 8, 8);
+      const foodMat = new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.45
+      });
+
+      function dropFoodAt(pos = null, count = 10) {
+        const origin = pos || new THREE.Vector3(rand(-18, 18), TANK.surfaceY - 2, rand(-16, 12));
+        for (let i = 0; i < count; i++) {
+          const m = new THREE.Mesh(foodGeo, foodMat);
+          m.position.set(
+            origin.x + rand(-4, 4),
+            origin.y + rand(-1.5, 1.5),
+            origin.z + rand(-4, 4)
+          );
+          scene.add(m);
+          foodPellets.push({
+            mesh: m,
+            speed: rand(1.6, 2.8),
+            phase: rand(0, Math.PI * 2),
+            life: 24,
+            eaten: false
+          });
+        }
+      }
+
+      function addSchool(count = 10) {
+        const schoolId = Math.floor(Math.random() * FISH_PALETTES.length);
+        const center = new THREE.Vector3(rand(-28, 28), rand(-8, 14), rand(-24, 18));
+        for (let i = 0; i < count; i++) {
+          fishes.push(new Fish3D(schoolId, center));
+        }
+        updateCounters();
+      }
+
+      function updateCounters() {
+        document.getElementById('fishCount').textContent = fishes.length;
+        document.getElementById('sharkCount').textContent = sharks.length;
+      }
+
+      // Población inicial
+      for (let i = 0; i < 20; i++) sharks.push(new Shark3D());
+      for (let s = 0; s < 4; s++) addSchool(11);
+      for (let i = 0; i < 4; i++) turtles.push(new SeaTurtle3D());
+      for (let i = 0; i < 8; i++) jellyfish.push(new Jellyfish3D());
+      updateCounters();
+
+      // Web Audio API (sonido ambiental submarino)
+      class UnderwaterAudio {
+        constructor() {
+          this.ctx = null;
+          this.gain = null;
+          this.running = false;
+        }
+        init() {
+          if (this.ctx) return;
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+          this.gain = this.ctx.createGain();
+          this.gain.gain.value = 0.0001;
+          this.gain.connect(this.ctx.destination);
+
+          const bufSize = this.ctx.sampleRate * 4;
+          const buffer = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          let last = 0;
+          for (let i = 0; i < bufSize; i++) {
+            const w = Math.random() * 2 - 1;
+            data[i] = (last + 0.02 * w) / 1.02;
+            last = data[i];
+            data[i] *= 3.0;
+          }
+          const src = this.ctx.createBufferSource();
+          src.buffer = buffer;
+          src.loop = true;
+
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.value = 185;
+
+          src.connect(filter);
+          filter.connect(this.gain);
+          src.start();
+        }
+        toggle(enable) {
+          try {
+            if (enable) {
+              this.init();
+              if (this.ctx.state === 'suspended') this.ctx.resume();
+              this.gain.gain.setTargetAtTime(0.24, this.ctx.currentTime, 0.35);
+              this.running = true;
+            } else if (this.ctx) {
+              this.gain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.25);
+              this.running = false;
+            }
+          } catch (_) {}
+        }
+      }
+      const audio = new UnderwaterAudio();
+
+      // --------------------------------------------------------------------------
+      // 10. INTERFAZ, TEMAS Y EVENTOS
+      // --------------------------------------------------------------------------
+      let toastTimer = null;
+      function showToast(msg) {
+        const toast = document.getElementById('toast');
+        toast.textContent = msg;
+        toast.classList.remove('opacity-0', 'translate-y-3');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-3');
+        }, 2200);
+      }
+
+      function applyTheme(name) {
+        state.theme = name;
+        const t = THEMES[name];
+        scene.background.setHex(t.bg);
+        scene.fog.color.setHex(t.fog);
+        scene.fog.density = t.fogDensity;
+
+        sunLight.color.setHex(t.sunColor);
+        sunLight.intensity = t.sunIntensity;
+        hemiLight.color.setHex(t.hemiSky);
+        hemiLight.groundColor.setHex(t.hemiGround);
+        hemiLight.intensity = t.hemiIntensity;
+
+        rayMat.color.setHex(t.rayColor);
+        rayMat.opacity = t.rayOpacity;
+        causticsMat.opacity = t.causticOpacity;
+        surfaceMat.color.setHex(t.surfaceColor);
+        planktonMat.color.setHex(t.planktonColor);
+        planktonMat.size = t.planktonSize;
+
+        // Actualizar brillo bioluminiscente de los peces
+        fishes.forEach((f) => {
+          f.mesh.userData.bodyMat.emissiveIntensity = t.emissiveFish;
+          f.mesh.userData.finMat.emissiveIntensity = t.emissiveFish * 0.6;
+        });
+        jellyfish.forEach((j) => {
+          j.mesh.userData.bellMat.emissiveIntensity = t.jellyGlow;
+        });
+      }
+
+      // Doble clic en el agua para soltar comida
+      renderer.domElement.addEventListener('dblclick', () => {
+        dropFoodAt(null, 12);
+        showToast('Comida 3D soltada en el acuario ✨');
+        const hint = document.getElementById('hintBadge');
+        if (hint) hint.style.opacity = '0';
+      });
+
+      // Controles del panel
+      const panelBody = document.getElementById('panelBody');
+      const chevronIcon = document.getElementById('chevronIcon');
+      document.getElementById('togglePanelBtn').addEventListener('click', () => {
+        const collapsed = panelBody.classList.toggle('collapsed');
+        chevronIcon.style.transform = collapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+      });
+
+      document.getElementById('addSharkBtn').addEventListener('click', () => {
+        if (sharks.length >= 8) {
+          showToast('Límite de 8 tiburones 3D alcanzado 🦈');
+          return;
+        }
+        sharks.push(new Shark3D());
+        updateCounters();
+        showToast('Nuevo tiburón 3D añadido');
+      });
+
+      document.getElementById('addFishBtn').addEventListener('click', () => {
+        if (fishes.length >= 160) {
+          showToast('El acuario ya está lleno de peces 🐠');
+          return;
+        }
+        addSchool(10);
+        showToast('Nuevo cardumen de 10 peces 3D');
+      });
+
+      const gatherSharksBtn = document.getElementById('gatherSharksBtn');
+      const gatherSharksLabel = document.getElementById('gatherSharksLabel');
+      gatherSharksBtn.addEventListener('click', () => {
+        state.gatherSharks = !state.gatherSharks;
+        gatherSharksBtn.classList.toggle('active', state.gatherSharks);
+        gatherSharksLabel.textContent = state.gatherSharks
+          ? 'Soltar tiburones'
+          : 'Acercar tiburones al centro';
+        showToast(state.gatherSharks
+          ? 'Los tiburones se acercan al centro'
+          : 'Los tiburones vuelven a nadar libremente');
+      });
+
+      document.getElementById('feedBtn').addEventListener('click', () => {
+        dropFoodAt(null, 14);
+        showToast('Soltando comida 3D ✨');
+      });
+
+      const themeBtns = document.querySelectorAll('.theme-btn');
+      themeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          themeBtns.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          applyTheme(btn.dataset.theme);
+          const names = {
+            day: 'Iluminación: Día tropical ☀️',
+            sunset: 'Iluminación: Atardecer 🌅',
+            night: 'Iluminación: Noche bioluminiscente 🌌'
+          };
+          showToast(names[btn.dataset.theme]);
+        });
+      });
+
+      const toggleAudioBtn = document.getElementById('toggleAudioBtn');
+      const audioIcon = document.getElementById('audioIcon');
+      const audioLabel = document.getElementById('audioLabel');
+      toggleAudioBtn.addEventListener('click', () => {
+        state.audioEnabled = !state.audioEnabled;
+        audio.toggle(state.audioEnabled);
+        toggleAudioBtn.classList.toggle('active', state.audioEnabled);
+        audioIcon.textContent = state.audioEnabled ? '🔊' : '🔇';
+        audioLabel.textContent = state.audioEnabled ? 'Silenciar sonido' : 'Activar sonido ambiental';
+        showToast(state.audioEnabled ? 'Sonido submarino activado' : 'Sonido silenciado');
+      });
+
+      const pauseAnimationBtn = document.getElementById('pauseAnimationBtn');
+      const pauseAnimationIcon = document.getElementById('pauseAnimationIcon');
+      const pauseAnimationLabel = document.getElementById('pauseAnimationLabel');
+      pauseAnimationBtn.addEventListener('click', () => {
+        state.animationPaused = !state.animationPaused;
+        pauseAnimationBtn.classList.toggle('active', state.animationPaused);
+        pauseAnimationIcon.textContent = state.animationPaused ? '▶️' : '⏸️';
+        pauseAnimationLabel.textContent = state.animationPaused ? 'Reanudar animación' : 'Pausar animación';
+        showToast(state.animationPaused ? 'Animación pausada' : 'Animación reanudada');
+      });
+
+      // Redimensionado responsivo
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // --------------------------------------------------------------------------
+      // 11. BUCLE DE ANIMACIÓN 3D
+      // --------------------------------------------------------------------------
+      const clock = new THREE.Clock();
+      let elapsed = 0;
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        if (state.animationPaused) {
+          renderer.render(scene, camera);
+          controls.update();
+          return;
+        }
+        elapsed += dt;
+
+        // Cáusticas animadas
+        causticsTex.offset.x += dt * 0.045;
+        causticsTex.offset.y += dt * 0.032;
+
+        // Ondas en la superficie del agua
+        const sArr = surfaceGeo.attributes.position.array;
+        for (let i = 0; i < sArr.length; i += 3) {
+          const x = surfaceBasePos[i];
+          const z = surfaceBasePos[i + 2];
+          sArr[i + 1] = Math.sin(x * 0.08 + elapsed * 1.6) * 0.85 + Math.cos(z * 0.09 - elapsed * 1.3) * 0.65;
+        }
+        surfaceGeo.attributes.position.needsUpdate = true;
+
+        // Balanceo suave de rayos de luz
+        for (let i = 0; i < rayMeshes.length; i++) {
+          const r = rayMeshes[i];
+          r.position.x = r.userData.baseX + Math.sin(elapsed * r.userData.speed + r.userData.phase) * 4.5;
+        }
+
+        // Balanceo de algas (kelp)
+        for (let i = 0; i < kelps.length; i++) {
+          const k = kelps[i];
+          const arr = k.geometry.attributes.position.array;
+          const base = k.userData.basePos;
+          const { phase, speed, amp } = k.userData;
+          for (let j = 0; j < arr.length; j += 3) {
+            const hFactor = Math.max(0, base[j + 1] / 18);
+            arr[j] = base[j] + Math.sin(elapsed * speed + phase + base[j + 1] * 0.22) * amp * hFactor;
+          }
+          k.geometry.attributes.position.needsUpdate = true;
+        }
+
+        // Burbujas subiendo
+        for (let i = 0; i < bubbles.length; i++) {
+          const b = bubbles[i];
+          b.position.y += b.userData.speed * dt;
+          b.position.x = b.userData.baseX + Math.sin(elapsed * 2.2 + b.userData.phase) * 0.9;
+          if (b.position.y > TANK.surfaceY - 1) {
+            b.position.y = TANK.floorY + 1;
+            b.userData.baseX = rand(-46, 46);
+            b.position.z = rand(-38, 30);
+          }
+        }
+
+        // Comida 3D cayendo
+        for (let i = foodPellets.length - 1; i >= 0; i--) {
+          const f = foodPellets[i];
+          f.mesh.position.y -= f.speed * dt;
+          f.mesh.position.x += Math.sin(elapsed * 2.5 + f.phase) * 0.6 * dt;
+          f.life -= dt;
+          if (f.eaten || f.life <= 0 || f.mesh.position.y < TANK.floorY + 1) {
+            scene.remove(f.mesh);
+            foodPellets.splice(i, 1);
+          }
+        }
+
+        // Actualizar tiburones y peces 3D
+        for (let i = 0; i < sharks.length; i++) {
+          sharks[i].update(dt);
+        }
+        for (let i = 0; i < fishes.length; i++) {
+          fishes[i].update(dt, fishes, sharks, foodPellets);
+        }
+        for (let i = 0; i < turtles.length; i++) {
+          turtles[i].update(dt);
+        }
+        for (let i = 0; i < jellyfish.length; i++) {
+          jellyfish[i].update(dt);
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+      }
+
+      window.onload = function () {
+        animate();
+      };
+    })();
+  </script>
+</body>
+</html>
