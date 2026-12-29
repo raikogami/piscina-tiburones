@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Acuario Virtual 3D — Simulación Submarina</title>
+  <title>Piscina de Tiburones para Mia Peak</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -139,7 +139,7 @@
           </svg>
         </div>
         <div>
-          <h1 class="text-sm font-semibold text-white leading-tight">Acuario Virtual 3D</h1>
+          <h1 class="text-sm font-semibold text-white leading-tight">Piscina de Tiburones para Mia Peak</h1>
           <p class="text-[11px] text-sky-300/75 leading-tight">Motor WebGL · Three.js</p>
         </div>
       </div>
@@ -212,7 +212,7 @@
   <script>
     /**
      * ============================================================================
-     * ACUARIO VIRTUAL 3D REALISTA — THREE.JS
+     * PISCINA DE TIBURONES — THREE.JS
      * ============================================================================
      * - Volumen 3D navegable con OrbitControls
      * - Tiburones 3D articulados (cuerpo fusiforme con sombreado dorsal/ventral,
@@ -1324,7 +1324,7 @@
       // Doble clic en el agua para soltar comida
       renderer.domElement.addEventListener('dblclick', () => {
         dropFoodAt(null, 12);
-        showToast('Comida 3D soltada en el acuario ✨');
+        showToast('Comida 3D soltada en la piscina ✨');
         const hint = document.getElementById('hintBadge');
         if (hint) hint.style.opacity = '0';
       });
@@ -1338,20 +1338,12 @@
       });
 
       document.getElementById('addSharkBtn').addEventListener('click', () => {
-        if (sharks.length >= 8) {
-          showToast('Límite de 8 tiburones 3D alcanzado 🦈');
-          return;
-        }
         sharks.push(new Shark3D());
         updateCounters();
         showToast('Nuevo tiburón 3D añadido');
       });
 
       document.getElementById('addFishBtn').addEventListener('click', () => {
-        if (fishes.length >= 160) {
-          showToast('El acuario ya está lleno de peces 🐠');
-          return;
-        }
         addSchool(10);
         showToast('Nuevo cardumen de 10 peces 3D');
       });
